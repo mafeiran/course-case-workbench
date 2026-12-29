@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import sys
 
 from mcp.server.fastmcp import FastMCP
 
@@ -41,7 +42,15 @@ class WorkbenchServer:
         return {"result": summarize(result) if summary_only else result, "saved_to": path}
 
     def serve(self):
-        self.mcp.run(transport="stdio")
+        stdin, stdout = sys.stdin, sys.stdout
+        try:
+            self.mcp.run(transport="stdio")
+        finally:
+            sys.stdin, sys.stdout = stdin, stdout
+            if stdout.closed:
+                sys.stdout = None
+            if stdin.closed:
+                sys.stdin = None
 
 
 def summarize(value, depth=0):

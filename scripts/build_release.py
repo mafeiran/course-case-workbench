@@ -40,8 +40,12 @@ def main():
         subprocess.run([str(executable), "self-test"], check=True, cwd=directory, timeout=240)
         subprocess.run([sys.executable, str(ROOT / "tests/check_mcp.py"), str(executable)], check=True, cwd=directory)
         subprocess.run([sys.executable, str(ROOT / "tests/check_package.py"), str(executable)], check=True, cwd=directory)
-        shutil.copy2(ROOT / "README.md", app)
-        shutil.copytree(ROOT / ".agents", app / ".agents")
+        for document in ("README.md", "COURSE-CASE-REQUESTS.md"):
+            shutil.copy2(ROOT / document, app)
+        shutil.copytree(ROOT / ".agents", app / ".agents", ignore=shutil.ignore_patterns("._*", ".DS_Store"))
+        for sidecar in app.rglob("._*"):
+            if sidecar.is_file():
+                sidecar.unlink()
         if sys.platform == "win32":
             (app / "打开软件.cmd").write_text('@echo off\r\n"%~dp0course-case.exe" app\r\n', encoding="ascii")
             archive = shutil.make_archive(str(output / f"course-case-{platform}-{machine}"), "zip", directory, NAME)

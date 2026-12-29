@@ -21,7 +21,7 @@ codex mcp list
 
 Windows 把可执行文件替换为解压目录内的 course-case.exe。路径含空格时保留引号。将发行包内 .agents/skills/course-case-workbench 目录复制到考试工作区的 .agents/skills/ 下，打开该工作区的新 Codex 会话。也可以在同一会话里让 Codex 先读取 SKILL.md，再按其中的接口调用。用完可运行 codex mcp remove course-case。
 
-题目给数据文件时，在 Codex 里给出文件路径、用途和解题步骤。小表格也可直接粘贴。第一条提示词可要求 Codex 先检查 MCP、查看操作参数并读取表头。后续写明变量、选用方法、计算顺序和需要检查的结果。复杂题先用 inspect_data，再调用一个操作或用 run_plan 串接多个操作。
+考场按顺序输入提示词可参考 [考试工作区使用方式](COURSE-CASE-REQUESTS.md)。题目给数据文件时，在 Codex 里给出文件路径、用途和解题步骤。小表格也可直接粘贴。第一条提示词可要求 Codex 先检查 MCP、查看操作参数并读取表头。后续写明变量、选用方法、计算顺序和需要检查的结果。复杂题先用 inspect_data，再调用一个操作或用 run_plan 串接多个操作。
 
 ## 从源码运行
 
