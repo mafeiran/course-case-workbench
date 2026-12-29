@@ -7,6 +7,9 @@ from pathlib import Path
 
 
 def main():
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="course-case", description="非参数统计与面向对象的程序设计案例工具")
     commands = parser.add_subparsers(dest="command")
     describe = commands.add_parser("describe", help="列出操作或查看参数")

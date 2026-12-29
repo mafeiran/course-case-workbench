@@ -9,7 +9,7 @@ import numpy as np
 def run(executable, operation, **arguments):
     payload = json.dumps({"operation":operation, "arguments":arguments})
     output = subprocess.run([executable, "run", "-"], input=payload, text=True,
-                            capture_output=True, timeout=120)
+                            capture_output=True, encoding="utf-8", timeout=120)
     if output.returncode:
         raise RuntimeError(output.stderr)
     return json.loads(output.stdout)
