@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+import os
 import sys
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
@@ -42,15 +43,18 @@ class WorkbenchServer:
         return {"result": summarize(result) if summary_only else result, "saved_to": path}
 
     def serve(self):
-        stdin, stdout = sys.stdin, sys.stdout
+        original = sys.stdin, sys.stdout
+        reader = os.fdopen(os.dup(original[0].fileno()), "r", encoding="utf-8")
+        writer = os.fdopen(os.dup(original[1].fileno()), "w", encoding="utf-8")
+        sys.stdin, sys.stdout = reader, writer
         try:
             self.mcp.run(transport="stdio")
         finally:
-            sys.stdin, sys.stdout = stdin, stdout
-            if stdout.closed:
-                sys.stdout = None
-            if stdin.closed:
-                sys.stdin = None
+            sys.stdin, sys.stdout = original
+            for stream in (reader, writer):
+                if not stream.closed:
+                    stream.close()
+
 
 
 def summarize(value, depth=0):
