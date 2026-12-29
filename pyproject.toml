@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "course-case-workbench"
+version = "0.1.0"
+description = "非参数统计和面向对象的程序设计案例工具"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "numpy>=1.26,<3",
+  "scipy>=1.13,<2",
+  "pandas>=2.2,<4",
+  "openpyxl>=3.1,<4",
+  "scikit-learn>=1.5,<2",
+  "mcp>=1.20,<2",
+]
+
+[project.optional-dependencies]
+training = ["tensorflow>=2.16,<2.22"]
+forest = ["econml>=0.16,<0.17"]
+xgboost = ["xgboost>=3.0,<4"]
+build = ["pyinstaller>=6.15,<7"]
+
+[project.scripts]
+course-case = "course_tool.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["course_tool*"]
+
+[tool.setuptools.package-data]
+course_tool = ["*.html"]

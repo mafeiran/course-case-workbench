@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双课案例工具</title>
+<style>
+:root{color:#000;background:#f7f7f5;font:16px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+*{box-sizing:border-box;color:#000}
+body{margin:0}main{max-width:1100px;margin:auto;padding:36px 24px 64px}
+h1{margin:0;font-size:2rem}h2{font-size:1.2rem;margin:0 0 14px}p{margin:6px 0 16px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+section{background:#fff;border:1px solid #c7c7c3;border-radius:12px;padding:20px}
+label{display:block;font-weight:600;margin-bottom:5px}
+input,select,textarea,button{font:inherit;background:#fff;border:1px solid #8b8b87;border-radius:6px;padding:7px 9px}
+input:not([type=checkbox]),select,textarea{width:100%}textarea{min-height:84px;resize:vertical}
+::placeholder{color:#000;opacity:1}
+button{cursor:pointer;font-weight:600}button:disabled{cursor:wait;background:#eee}
+button.primary{background:#dbe7d9;border-color:#64715f}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.field{margin:10px 0}.field small{display:block;font-size:.8rem}
+#fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.wide{grid-column:1/-1}
+#result{white-space:pre-wrap;overflow:auto;max-height:470px;background:#f5f5f2;padding:12px;border-radius:6px;margin:4px 0}
+canvas{width:100%;height:auto;border:1px solid #c7c7c3;border-radius:6px}
+[hidden]{display:none!important}
+@media(max-width:760px){.layout{grid-template-columns:1fr}main{padding:24px 14px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>双课案例工具</h1><p>非参数统计 · 面向对象的程序设计</p></header>
+<div class="layout">
+<section aria-labelledby="input-title">
+<h2 id="input-title">题目与数据</h2>
+<label for="operation">选择操作</label><select id="operation"></select>
+<p id="description"></p>
+<div id="table-group" hidden>
+<label for="file">导入表格</label><input id="file" type="file" accept=".csv,.tsv,.txt,.xlsx,.dta,.json">
+<div class="field"><label for="sheet">Excel 工作表</label><input id="sheet" placeholder="留空读第一张，或输入工作表名称"></div>
+<div class="field"><label for="paste">或粘贴表格</label><textarea id="paste" placeholder="粘贴含表头的表格、CSV 或 JSON"></textarea></div>
+<div class="actions"><button id="inspect" type="button">查看字段</button></div>
+<p id="data-info"></p>
+</div>
+<form id="form"><div id="fields"></div><div class="actions"><button id="run" class="primary">运行</button><button id="example" type="button">填入示例</button></div></form>
+</section>
+<section aria-labelledby="result-title">
+<h2 id="result-title">运行结果</h2>
+<p id="status" role="status">请选择任务并填写参数。</p>
+<canvas id="chart" width="640" height="300" hidden aria-label="结果图"></canvas>
+<pre id="result" hidden></pre>
+<div class="actions"><button id="download" hidden>下载完整结果</button></div>
+</section>
+</div>
+</main>
+<script>
+const token = "__LOCAL_TOKEN__";
+const $ = id => document.getElementById(id);
+const examples = {
+  quantile_loss:{residuals:[2,-2],quantile:0.75},
+  gini:{labels:[0,0,1,1],splits:[{name:"候选一",left:[0,1]}]},
+  boosting:{X:[[1],[2],[3],[4]],y:[0,0,1,1],predictions:[0,0,0,0]},
+  kmeans_step:{X:[[1],[2],[8],[9]],centers:[[1],[8]],iterations:2},
+  forest_weights:{y:[8,6,3,5],treatment:[1,1,0,0],weights:[.3,.2,.1,.4]},
+  ols:{table:[{面积:1,租金:3},{面积:2,租金:5},{面积:3,租金:6},{面积:4,租金:9}],features:["面积"],target:"租金"},
+  pca:{table:[{x:1,y:2},{x:2,y:5},{x:3,y:3},{x:4,y:7}],features:["x","y"]},
+  fourier:{x:Array.from({length:121},(_,i)=>(i-60)/10)}
+};
+const labels = {
+  inspect:"查看数据", clean:"清理表格", evaluate:"核算指标", ols:"OLS 回归与推断",
+  experiment:"分类／回归实验", pca:"主成分分析", cluster:"K-means 聚类",
+  quantile_loss:"检查损失", quantile:"分位数回归", boosting:"XGBoost 单轮验算",
+  propensity_score_matching:"倾向得分匹配", forest_weights:"森林权重验算", causal_forest:"因果森林",
+  potential_outcomes:"潜在结果与处理效应", did:"双重差分与事件研究", gini:"Gini 切点",
+  kmeans_step:"K-means 逐轮验算", fourier:"傅里叶阶梯波", lstm_cell:"LSTM 门控与梯度",
+  windows:"时间切分与滑动窗口", forecast:"时间序列模型比较", panel_forecast:"面板预测"
+};
+const fieldLabels = {
+  features:"特征列",target:"目标列",outcome:"结果列",treatment:"处理列",covariates:"处理前协变量",
+  columns:"列名",models:"模型",quantile:"分位点",quantiles:"分位点",residuals:"残差",
+  method:"方法",test_size:"测试集比例",date:"日期列",period:"时期列",entity:"个体 ID 列",
+  window:"窗口长度",horizon:"未来预测步数",X:"特征矩阵",y:"标签或结果",
+  predictions:"当前预测值",weights:"权重",components:"主成分数或累计比例",
+  clusters:"K 值列表",standardize:"标准化",seed:"随机种子",confidence:"置信度",new_table:"新样本表格"
+};
+let schema, result, imported, columnNames = [];
+async function api(path, body) {
+  const res = await fetch(path, {method:"POST",headers:{"Content-Type":"application/json","X-Local-Token":token},body:JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+function show(message) { $("status").textContent = message; }
+function stringValue(value) { return typeof value === "string" ? value : JSON.stringify(value); }
+function postedTable() {
+  const raw = $("paste").value.trim();
+  if (raw) return /^[\[{]/.test(raw) ? JSON.parse(raw) : raw;
+  if (imported) return imported;
+  throw Error("请先导入或粘贴表格。");
+}
+function createInput(key, property, required) {
+  const field = document.createElement("div");
+  field.className = "field";
+  const label = document.createElement("label");
+  label.textContent = (fieldLabels[key] || key) + (required ? " *" : "");
+  label.htmlFor = "param-" + key;
+  const type = property.type;
+  let input;
+  const choices = property.enum || property.anyOf?.find(value=>value.enum)?.enum;
+  if (choices || type === "boolean") {
+    input = document.createElement("select");
+    const values = choices || [true,false];
+    if (!required && property.default == null) input.add(new Option("自动", ""));
+    for (const value of values) input.add(new Option(typeof value === "boolean" ? (value ? "是" : "否") : value, value));
+  } else if (type === "object" || type === "array" || property.$ref ||
+             property.anyOf?.some(value=>["object","array"].includes(value.type))) {
+    input = document.createElement("textarea");
+    field.classList.add("wide");
+    if (["features","covariates","columns","clusters","quantiles","target_columns","categorical","controls"].includes(key))
+      input.placeholder = "可用逗号分隔，或填写 JSON 列表";
+    else if (key === "models") input.placeholder = $("operation").value === "experiment" ? "例如 tree, forest 或 JSON 模型配置" : "例如 last, ols, lstm";
+    else input.placeholder = "填写 JSON";
+  } else {
+    input = document.createElement("input");
+    if (type === "number" || type === "integer") { input.type="number"; input.step= type === "integer" ? 1 : "any"; }
+    if (["target","outcome","treatment","entity","period","date","id_column","propensity"].includes(key))
+      input.setAttribute("list", "column-options");
+  }
+  input.id = label.htmlFor;
+  input.required = required;
+  if (property.default != null) input.value = stringValue(property.default);
+  field.append(label,input);
+  return field;
+}
+function columnsUI() {
+  const old=$("column-options"); if(old)old.remove();
+  const d=document.createElement("datalist"); d.id="column-options";
+  for(const name of columnNames)d.append(new Option(name,name));
+  $("fields").append(d);
+}
+async function select() {
+  const op = $("operation").value;
+  const response = await api("/describe", {operation:op});
+  schema = response.schema;
+  $("description").textContent = response.description;
+  $("table-group").hidden = !schema.properties.table;
+  $("example").hidden = !examples[op];
+  $("fields").replaceChildren();
+  const advanced = document.createElement("details");
+  advanced.className = "wide";
+  const heading = document.createElement("summary");
+  heading.textContent = "其他参数";
+  advanced.append(heading);
+  for (const [key,property] of Object.entries(schema.properties)) {
+    if (key === "table" || (key === "sheet" && schema.properties.table)) continue;
+    const required = (schema.required || []).includes(key);
+    (required ? $("fields") : advanced).append(createInput(key,property,required));
+  }
+  if(advanced.children.length>1)$("fields").append(advanced);
+  columnsUI();
+}
+function param(key, property, value) {
+  const typed = property.anyOf?.filter(item=>item.type!=="null") || [property];
+  if (typed.length===1 && typed[0].type === "string") return value;
+  if (["features","columns","covariates","clusters","quantiles","categorical","controls","target_columns","models"].includes(key) &&
+      !value.startsWith("[")) {
+    const terms = value.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+    if (["clusters","quantiles"].includes(key)) return terms.map(Number);
+    return key==="models" && $("operation").value==="experiment" ? terms.map(name=>({name})) : terms;
+  }
+  try { return JSON.parse(value); }
+  catch { if (typed.some(item=>item.type === "string")) return value; throw Error(key+" 的格式无效"); }
+}
+function renderChart(data) {
+  const chart = $("chart"), ctx = chart.getContext("2d");
+  let series=[], title="", scatter=false;
+  if(data.profile) {title="OLS 预测剖面"; series=[data.profile.x.map((x,i)=>[x,data.profile.prediction[i]])];}
+  if(data.approximation) {title="傅里叶截断近似与原函数"; series=[data.x.map((x,i)=>[x,data.approximation[i]]),data.x.map((x,i)=>[x,data.truth[i]])];}
+  if(data.events) {title="事件研究"; series=[data.events.map(row=>[row.relative_time,row.estimate])];}
+  if(data.scores?.length && Array.isArray(data.scores[0]) && data.scores[0].length>1) {title="前两个主成分"; scatter=true; series=[data.scores.map(row=>row.slice(0,2))];}
+  if(data.projection?.length && data.projection[0].length>1) {
+    title="聚类在 PCA 平面的投影"; scatter=true;
+    const labels=Object.values(data.clusters)[0].labels;
+    series=[...new Set(labels)].map(label=>data.projection.filter((_,i)=>labels[i]===label).map(row=>row.slice(0,2)));
+  }
+  if(data.test_dates && data.actual?.length) {
+    title = (data.columns?.[0] || "") + " · 实际值与模型预测";
+    series=[data.actual,...Object.values(data.models).map(model=>model.predicted)].map(rows=>rows.map((row,i)=>[i,row[0]]));
+  }
+  const points=series.flat();
+  chart.hidden=!points.length;
+  if(!points.length)return;
+  let loX=Infinity, hiX=-Infinity, loY=Infinity, hiY=-Infinity;
+  for(const [x,y] of points){
+    loX=Math.min(loX,x); hiX=Math.max(hiX,x); loY=Math.min(loY,y); hiY=Math.max(hiY,y);
+  }
+  const h=chart.height,w=chart.width;
+  const px=x=>61+(x-loX)/(hiX-loX||1)*(w-84);
+  const py=y=>h-39-(y-loY)/(hiY-loY||1)*(h-86);
+  ctx.clearRect(0,0,w,h); ctx.fillStyle="#000"; ctx.font="16px system-ui"; ctx.fillText(title,18,22,w-36);
+  ctx.font="12px system-ui"; ctx.strokeStyle="#bbb"; ctx.beginPath();
+  for(let i=0;i<=4;i++){
+    const y=loY+(hiY-loY)*i/4; const p=h-39-i*(h-86)/4;
+    ctx.moveTo(60,p);ctx.lineTo(w-22,p); ctx.fillText(Number(y.toPrecision(4)),7,p+4,47);
+    const x=loX+(hiX-loX)*i/4; ctx.fillText(Number(x.toPrecision(4)),61+i*(w-84)/4-8,h-15,55);
+  }
+  ctx.stroke();
+  for (const [i,rows] of series.entries()) {
+    const color=["#111","#49725c","#81624c","#6c5c85"][i%4];
+    ctx.beginPath();ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1.7;
+    rows.forEach(([x,y],index)=>{if(scatter){ctx.moveTo(px(x)+3,py(y));ctx.arc(px(x),py(y),3,0,2*Math.PI);}
+      else if(index===0)ctx.moveTo(px(x),py(y)); else ctx.lineTo(px(x),py(y));});
+    if(scatter)ctx.fill(); else ctx.stroke();
+  }
+}
+$("file").addEventListener("change",async ()=>{
+  const file=$("file").files[0]; if(!file)return;
+  imported=null;
+  $("data-info").textContent="";
+  try{
+    const content=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=reject;reader.readAsDataURL(file);});
+    const sheet=$("sheet").value.trim();
+    imported=await api("/import",{name:file.name,content,sheet:sheet||0});
+    $("paste").value="";
+    columnNames=Object.keys(imported[0]||{});columnsUI();
+    $("data-info").textContent=imported.length+" 行 · "+columnNames.join("、");
+  }catch(error){show(error.message);}
+});
+$("inspect").addEventListener("click",async ()=>{
+  try{const stats=await api("/run",{operation:"inspect",arguments:{table:postedTable()}});
+    columnNames=stats.columns.map(x=>x.name); columnsUI();
+    $("data-info").textContent=stats.rows+" 行 · "+stats.columns.map(x=>x.name+(x.missing?"（缺 "+x.missing+"）":"")).join("、");
+  }catch(error){show(error.message);}
+});
+$("operation").addEventListener("change",()=>select().catch(error=>show(error.message)));
+$("example").addEventListener("click",()=>{
+  const values=examples[$("operation").value]; if(!values)return;
+  for(const [key,value]of Object.entries(values))
+    if(key==="table")$("paste").value=JSON.stringify(value); else $("param-"+key).value=stringValue(value);
+});
+$("form").addEventListener("submit",async event=>{
+  event.preventDefault();$("run").disabled=true;show("正在计算…");
+  $("result").hidden=true;$("chart").hidden=true;$("download").hidden=true;
+  try{
+    const args={};
+    for(const [key,property] of Object.entries(schema.properties)){
+      if(key==="table"){args.table=postedTable(); continue;}
+      const field=$("param-"+key);
+      if(field?.value.trim())args[key]=param(key,property,field.value.trim());
+    }
+    result=await api("/run",{operation:$("operation").value,arguments:args});
+    const formatted=JSON.stringify(result,null,2);
+    $("result").textContent=formatted.length>120000 ? formatted.slice(0,120000)+"\n… 下载可查看完整结果" : formatted;
+    $("result").hidden=false;$("download").hidden=false;
+    renderChart(result);show("计算完成");
+  }catch(error){show(error.message);}
+  finally{$("run").disabled=false;}
+});
+$("download").addEventListener("click",()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download=$("operation").value+"-result.json";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+api("/describe",{}).then(items=>{
+  for(const item of items)$("operation").add(new Option(labels[item.operation]||item.operation,item.operation));
+  $("operation").value="quantile_loss";return select();
+}).catch(error=>show(error.message));
+</script>
+</body>
+</html>
